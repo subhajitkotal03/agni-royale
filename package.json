@@ -1,0 +1,27 @@
+{
+  "name": "agni-royale",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AGNI ROYALE - 3D third-person battle royale web browser game for PC and mobile",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "server": "tsx server/index.ts",
+    "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
+    "test:shared": "tsx tests/shared.test.ts"
+  },
+  "dependencies": {
+    "three": "^0.175.0",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.1",
+    "@types/three": "^0.175.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vite": "^6.2.6"
+  }
+}
