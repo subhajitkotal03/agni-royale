@@ -8,6 +8,9 @@ export class HudController {
   private multiDrawerOpen = false;
   private minimapCtx: CanvasRenderingContext2D | null = null;
   private fullMapCtx: CanvasRenderingContext2D | null = null;
+  private lastKillFeedKey = '';
+  private lastDmgKey = '';
+  private lastLootKey = '';
 
   // Root containers
   private lobbyEl: HTMLDivElement;
@@ -443,13 +446,17 @@ export class HudController {
     zChip.textContent = `${Math.ceil(snap.matchTimer)}s`;
     zChip.classList.toggle('zone-warn', snap.inZoneDanger || snap.zone.shrinking);
 
-    // Kill feed
-    const kfEl = this.matchEl.querySelector('#kill-feed')!;
-    kfEl.innerHTML = snap.killFeed
-      .map(
-        (k) => `<div class="kf-row">${escapeHtml(k.killerName)} <span style="color:#ffb32b">[${k.weaponName}]</span> ${escapeHtml(k.victimName)}${k.headshot ? '<span class="kf-hs">HS</span>' : ''}</div>`
-      )
-      .join('');
+    // Kill feed (only touch DOM when entries change)
+    const kfKey = snap.killFeed.map((k) => k.id).join(',');
+    if (kfKey !== this.lastKillFeedKey) {
+      this.lastKillFeedKey = kfKey;
+      const kfEl = this.matchEl.querySelector('#kill-feed')!;
+      kfEl.innerHTML = snap.killFeed
+        .map(
+          (k) => `<div class="kf-row">${escapeHtml(k.killerName)} <span style="color:#ffb32b">[${k.weaponName}]</span> ${escapeHtml(k.victimName)}${k.headshot ? '<span class="kf-hs">HS</span>' : ''}</div>`
+        )
+        .join('');
+    }
 
     // Vignettes & scope
     this.matchEl.querySelector('#zone-vig')?.classList.toggle('hidden', !snap.inZoneDanger);
@@ -469,13 +476,17 @@ export class HudController {
     hm.classList.toggle('hidden', snap.hitMarkerTimer <= 0);
     hm.classList.toggle('hs', snap.hitMarkerHeadshot);
 
-    // Floating damage numbers
-    const dLayer = this.matchEl.querySelector('#dmg-nums-layer')!;
-    dLayer.innerHTML = snap.floatingDamages
-      .map(
-        (d) => `<div class="dmg-num ${d.headshot ? 'hs' : ''}" style="left:${d.x}%;top:${d.y}%;opacity:${Math.min(1, d.life * 2)}">${d.amount}</div>`
-      )
-      .join('');
+    // Floating damage numbers (skip DOM write when empty)
+    const dmgKey = snap.floatingDamages.length === 0 ? '' : snap.floatingDamages.map((d) => `${d.id}:${d.y.toFixed(0)}`).join(',');
+    if (dmgKey !== this.lastDmgKey) {
+      this.lastDmgKey = dmgKey;
+      const dLayer = this.matchEl.querySelector('#dmg-nums-layer')!;
+      dLayer.innerHTML = snap.floatingDamages
+        .map(
+          (d) => `<div class="dmg-num ${d.headshot ? 'hs' : ''}" style="left:${d.x}%;top:${d.y}%;opacity:${Math.min(1, d.life * 2)}">${d.amount}</div>`
+        )
+        .join('');
+    }
 
     // Center action button (Eject / Open Chute / Next Spectate)
     const ca = this.matchEl.querySelector('#btn-center-action')!;
@@ -492,22 +503,26 @@ export class HudController {
       ca.classList.add('hidden');
     }
 
-    // Loot prompt
-    const lp = this.matchEl.querySelector('#loot-prompt')!;
-    if (snap.nearbyLoot && local?.alive) {
-      lp.classList.remove('hidden');
-      const l = snap.nearbyLoot;
-      const lbl =
-        l.kind === 'weapon' && l.weaponId
-          ? WEAPONS[l.weaponId].name
-          : l.kind === 'kavach'
-          ? `Kavach Wall ×${l.amount}`
-          : l.kind === 'medkit'
-          ? `Medkit ×${l.amount}`
-          : `${l.kind.toUpperCase()} Lv.${l.tier ?? 1}`;
-      lp.textContent = `[E] PICKUP ${lbl}`;
-    } else {
-      lp.classList.add('hidden');
+    // Loot prompt (only update DOM when nearby item changes)
+    const lootKey = snap.nearbyLoot && local?.alive ? snap.nearbyLoot.id : '';
+    if (lootKey !== this.lastLootKey) {
+      this.lastLootKey = lootKey;
+      const lp = this.matchEl.querySelector('#loot-prompt')!;
+      if (snap.nearbyLoot && local?.alive) {
+        lp.classList.remove('hidden');
+        const l = snap.nearbyLoot;
+        const lbl =
+          l.kind === 'weapon' && l.weaponId
+            ? WEAPONS[l.weaponId].name
+            : l.kind === 'kavach'
+            ? `Kavach Wall ×${l.amount}`
+            : l.kind === 'medkit'
+            ? `Medkit ×${l.amount}`
+            : `${l.kind.toUpperCase()} Lv.${l.tier ?? 1}`;
+        lp.textContent = `[E] PICKUP ${lbl}`;
+      } else {
+        lp.classList.add('hidden');
+      }
     }
 
     // Bottom bars & weapon slots

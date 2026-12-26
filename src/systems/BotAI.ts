@@ -20,6 +20,8 @@ import type {
 export interface BotBrain {
   combatantId: string;
   targetPos: Vec3 | null;
+  cachedEnemyId: string | null;
+  enemyScanTimer: number;
   strafeDir: number;
   strafeTimer: number;
   retargetTimer: number;
@@ -49,6 +51,9 @@ export function createBotBrain(combatantId: string, skillSeed: number): BotBrain
   return {
     combatantId,
     targetPos: null,
+    cachedEnemyId: null,
+    // Stagger initial LOS scans across bots so all 23 bots never scan on the same frame
+    enemyScanTimer: Math.random() * 0.32,
     strafeDir: Math.random() < 0.5 ? -1 : 1,
     strafeTimer: 1.0 + Math.random() * 1.5,
     retargetTimer: 0,
@@ -168,22 +173,52 @@ export function tickBotAI(
     }
   }
 
-  // Find closest visible enemy
-  let enemy: CombatantState | null = null;
-  let enemyDist = mode === 'clash' ? 80 : 95;
+  // Throttled LOS enemy scan (~3 Hz per bot, staggered) — cuts AI raycast CPU load by >95%!
+  brain.enemyScanTimer -= dt;
+  const maxEngageRange = mode === 'clash' ? 78 : 88;
   const eyeFrom: Vec3 = { x: bot.pos.x, y: bot.pos.y + 1.45, z: bot.pos.z };
+  let enemy: CombatantState | null = null;
+  let enemyDist = maxEngageRange;
 
-  for (let i = 0; i < all.length; i++) {
-    const other = all[i];
-    if (!other.alive || other.id === bot.id || other.pose === 'aircraft') continue;
-    if (bot.team !== 'solo' && other.team === bot.team) continue;
-    const d = Math.hypot(other.pos.x - bot.pos.x, other.pos.z - bot.pos.z);
-    if (d < enemyDist) {
-      const eyeTo: Vec3 = { x: other.pos.x, y: other.pos.y + 1.35, z: other.pos.z };
+  if (brain.enemyScanTimer <= 0) {
+    brain.enemyScanTimer = 0.28 + Math.random() * 0.14;
+    let bestSq = maxEngageRange * maxEngageRange;
+    // Sort candidates by squared distance and only LOS-check the nearest 3 enemies!
+    const candidates: Array<{ c: CombatantState; dSq: number }> = [];
+    for (let i = 0; i < all.length; i++) {
+      const other = all[i];
+      if (!other.alive || other.id === bot.id || other.pose === 'aircraft') continue;
+      if (bot.team !== 'solo' && other.team === bot.team) continue;
+      const dx = other.pos.x - bot.pos.x;
+      const dz = other.pos.z - bot.pos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestSq) candidates.push({ c: other, dSq });
+    }
+    candidates.sort((a, b) => a.dSq - b.dSq);
+    const limit = Math.min(3, candidates.length);
+    for (let i = 0; i < limit; i++) {
+      const cand = candidates[i];
+      const eyeTo: Vec3 = { x: cand.c.pos.x, y: cand.c.pos.y + 1.35, z: cand.c.pos.z };
       if (hasLineOfSight(eyeFrom, eyeTo, colliders, walls, mode)) {
-        enemy = other;
-        enemyDist = d;
+        enemy = cand.c;
+        enemyDist = Math.sqrt(cand.dSq);
+        brain.cachedEnemyId = cand.c.id;
+        break;
       }
+    }
+    if (!enemy) brain.cachedEnemyId = null;
+  } else if (brain.cachedEnemyId) {
+    const cached = all.find((c) => c.id === brain.cachedEnemyId);
+    if (cached && cached.alive && cached.pose !== 'aircraft') {
+      const d = Math.hypot(cached.pos.x - bot.pos.x, cached.pos.z - bot.pos.z);
+      if (d < maxEngageRange + 8) {
+        enemy = cached;
+        enemyDist = d;
+      } else {
+        brain.cachedEnemyId = null;
+      }
+    } else {
+      brain.cachedEnemyId = null;
     }
   }
 

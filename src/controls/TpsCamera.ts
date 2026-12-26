@@ -26,6 +26,9 @@ export class TpsCamera {
   private currentLook = new THREE.Vector3(0, 10, 0);
   private currentFov = 62;
   private shakeIntensity = 0;
+  private tmpDesired = new THREE.Vector3();
+  private tmpLook = new THREE.Vector3();
+  private tmpDir = new THREE.Vector3();
 
   constructor(private camera: THREE.PerspectiveCamera) {}
 
@@ -107,14 +110,14 @@ export class TpsCamera {
       }
     }
 
-    const desiredPos = new THREE.Vector3(
+    const desiredPos = this.tmpDesired.set(
       pivot.x - fwd.x * actualDist,
       pivot.y - fwd.y * actualDist,
       pivot.z - fwd.z * actualDist
     );
 
     const lookDist = 45;
-    const desiredLook = new THREE.Vector3(
+    const desiredLook = this.tmpLook.set(
       pivot.x + fwd.x * lookDist,
       pivot.y + fwd.y * lookDist,
       pivot.z + fwd.z * lookDist
@@ -138,15 +141,14 @@ export class TpsCamera {
   }
 
   public getAimRay(): { origin: Vec3; dir: Vec3 } {
-    const dir = new THREE.Vector3();
-    this.camera.getWorldDirection(dir);
+    this.camera.getWorldDirection(this.tmpDir);
     return {
       origin: {
         x: this.camera.position.x,
         y: this.camera.position.y,
         z: this.camera.position.z,
       },
-      dir: { x: dir.x, y: dir.y, z: dir.z },
+      dir: { x: this.tmpDir.x, y: this.tmpDir.y, z: this.tmpDir.z },
     };
   }
 }

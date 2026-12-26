@@ -242,15 +242,17 @@ export class GameEngine {
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: window.innerWidth > 900,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.08;
+    // Bake static world shadows ONCE per map load (huge FPS win on PC & mobile!)
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 700);
@@ -315,12 +317,14 @@ export class GameEngine {
           : this.autoQualityLevel
         : preset;
 
-    const dprCap = resolved === 'high' ? 2.0 : resolved === 'medium' ? 1.5 : 1.0;
+    const dprCap = resolved === 'high' ? 1.5 : resolved === 'medium' ? 1.25 : 1.0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
     if (resolved === 'high') {
-      this.world.setShadowsEnabled(true, 2048);
-    } else if (resolved === 'medium') {
       this.world.setShadowsEnabled(true, 1024);
+      this.renderer.shadowMap.needsUpdate = true;
+    } else if (resolved === 'medium') {
+      this.world.setShadowsEnabled(true, 512);
+      this.renderer.shadowMap.needsUpdate = true;
     } else {
       this.world.setShadowsEnabled(false, 512);
     }
@@ -411,6 +415,7 @@ export class GameEngine {
     this.clearEntities();
     this.map = getMapDefinition(this.mode);
     this.world.buildMap(this.map, this.mode);
+    this.renderer.shadowMap.needsUpdate = true;
     this.positionLobbyRig();
     this.emitHud();
   }
@@ -600,6 +605,7 @@ export class GameEngine {
 
     this.map = getMapDefinition(this.mode);
     this.world.buildMap(this.map, this.mode);
+    this.renderer.shadowMap.needsUpdate = true;
 
     this.aircraftStart = flightStart;
     this.aircraftEnd = flightEnd;
@@ -1072,7 +1078,7 @@ export class GameEngine {
     this.renderer.render(this.scene, this.camera);
 
     this.hudEmitAccum += dt;
-    if (this.hudEmitAccum >= 0.05) {
+    if (this.hudEmitAccum >= 0.09) {
       this.hudEmitAccum = 0;
       this.emitHud();
     }

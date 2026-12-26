@@ -356,7 +356,7 @@ export function raycastWorld(
   }
 
   // Terrain raymarch (fast coarse-to-fine for reliable hills occlusion)
-  const step = mode === 'clash' ? 4 : 2.6;
+  const step = mode === 'clash' ? 8 : 5.2;
   let prevD = 0;
   let prevAbove = origin.y - getTerrainHeight(origin.x, origin.z, mode);
   if (prevAbove > 0) {
@@ -366,10 +366,10 @@ export function raycastWorld(
       const z = origin.z + dir.z * d;
       const above = y - getTerrainHeight(x, z, mode);
       if (above <= 0) {
-        // Refine with 4 binary steps
+        // Refine with 3 binary steps
         let lo = prevD;
         let hi = d;
-        for (let b = 0; b < 4; b++) {
+        for (let b = 0; b < 3; b++) {
           const mid = (lo + hi) * 0.5;
           const mx = origin.x + dir.x * mid;
           const my = origin.y + dir.y * mid;

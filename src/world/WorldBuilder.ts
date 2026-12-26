@@ -45,6 +45,7 @@ export class WorldBuilder {
   private kavachVisuals = new Map<string, KavachVisual>();
   private kavachPreviewMesh: THREE.Group | null = null;
   private sunLight: THREE.DirectionalLight | null = null;
+  private matCache = new Map<string, THREE.MeshStandardMaterial>();
 
   constructor(private scene: THREE.Scene) {
     this.scene.add(this.root);
@@ -158,7 +159,7 @@ export class WorldBuilder {
     }
 
     const size = 500;
-    const segs = 120;
+    const segs = 76;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -285,6 +286,22 @@ export class WorldBuilder {
     this.aircraftGroup = g;
   }
 
+  private getBoxMaterial(c: BoxCollider): THREE.MeshStandardMaterial {
+    const texKey = c.texture ?? 'concrete';
+    const key = `${texKey}|${c.color}|${c.kind}`;
+    let mat = this.matCache.get(key);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({
+        color: c.color,
+        map: getProceduralTexture(texKey),
+        roughness: c.kind === 'container' ? 0.52 : texKey === 'metal' ? 0.4 : 0.86,
+        metalness: texKey === 'metal' ? 0.55 : c.kind === 'container' ? 0.25 : 0.04,
+      });
+      this.matCache.set(key, mat);
+    }
+    return mat;
+  }
+
   private buildColliders(colliders: BoxCollider[]) {
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
@@ -294,14 +311,7 @@ export class WorldBuilder {
       const cx = (c.minX + c.maxX) * 0.5;
       const cy = (c.minY + c.maxY) * 0.5;
       const cz = (c.minZ + c.maxZ) * 0.5;
-
-      const texKey = c.texture ?? 'concrete';
-      const mat = new THREE.MeshStandardMaterial({
-        color: c.color,
-        map: getProceduralTexture(texKey),
-        roughness: c.kind === 'container' ? 0.52 : c.texture === 'metal' ? 0.4 : 0.85,
-        metalness: c.texture === 'metal' ? 0.55 : c.kind === 'container' ? 0.25 : 0.05,
-      });
+      const mat = this.getBoxMaterial(c);
 
       if (c.rampAxis && c.rampLowY !== undefined && c.rampHighY !== undefined) {
         // Build clean sloped wedge matching physics ramp exactly
@@ -332,7 +342,7 @@ export class WorldBuilder {
       const geo = new THREE.BoxGeometry(sx, sy, sz);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(cx, cy, cz);
-      mesh.castShadow = c.kind !== 'floor';
+      mesh.castShadow = c.kind === 'building' || c.kind === 'fort' || c.kind === 'container' || c.kind === 'roof';
       mesh.receiveShadow = true;
       this.root.add(mesh);
 
