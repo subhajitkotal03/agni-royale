@@ -3,7 +3,7 @@ services:
     name: agni-royale-ws
     runtime: node
     plan: free
-    buildCommand: npm install
+    buildCommand: npm install --include=dev
     startCommand: npm run server
     healthCheckPath: /health
     envVars:
