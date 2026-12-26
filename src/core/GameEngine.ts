@@ -608,6 +608,8 @@ export class GameEngine {
     this.map = getMapDefinition(this.mode);
     this.world.buildMap(this.map, this.mode);
     this.renderer.shadowMap.needsUpdate = true;
+    // Pre-compile WebGL shaders so first shot / wall / sighting never stutters
+    this.renderer.compile(this.scene, this.camera);
 
     this.aircraftStart = flightStart;
     this.aircraftEnd = flightEnd;
@@ -1172,15 +1174,19 @@ export class GameEngine {
       }
     }
 
-    // Smooth remote human players
+    // Smooth remote human players with exponential damping & wrapped yaw
+    const netAlpha = 1 - Math.exp(-16 * dt);
     for (const [id, info] of this.remoteTargets) {
       const c = this.combatants.find((x) => x.id === id);
       if (!c) continue;
-      c.pos.x = THREE.MathUtils.lerp(c.pos.x, info.pos.x, Math.min(1, dt * 14));
-      c.pos.y = THREE.MathUtils.lerp(c.pos.y, info.pos.y, Math.min(1, dt * 14));
-      c.pos.z = THREE.MathUtils.lerp(c.pos.z, info.pos.z, Math.min(1, dt * 14));
-      c.yaw = info.yaw;
-      c.pitch = info.pitch;
+      c.pos.x = THREE.MathUtils.lerp(c.pos.x, info.pos.x, netAlpha);
+      c.pos.y = THREE.MathUtils.lerp(c.pos.y, info.pos.y, netAlpha);
+      c.pos.z = THREE.MathUtils.lerp(c.pos.z, info.pos.z, netAlpha);
+      let dYaw = info.yaw - c.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      c.yaw += dYaw * netAlpha;
+      c.pitch = THREE.MathUtils.lerp(c.pitch, info.pitch, netAlpha);
     }
 
     // Safe Zone progression & DPS
@@ -2107,9 +2113,16 @@ export class GameEngine {
     const local = this.getLocal();
     const wDef = local ? WEAPONS[local.slots[local.activeSlot]?.weaponId ?? 'talwar'] : null;
     const isScoped = !!(local?.alive && local.ads && wDef?.isScoped);
-    const aliveCount = this.combatants.filter((c) => c.alive).length;
-    const agniAlive = this.combatants.filter((c) => c.alive && c.team === 'agni').length;
-    const vayuAlive = this.combatants.filter((c) => c.alive && c.team === 'vayu').length;
+    let aliveCount = 0;
+    let agniAlive = 0;
+    let vayuAlive = 0;
+    for (let i = 0; i < this.combatants.length; i++) {
+      const c = this.combatants[i];
+      if (!c.alive) continue;
+      aliveCount++;
+      if (c.team === 'agni') agniAlive++;
+      else if (c.team === 'vayu') vayuAlive++;
+    }
     const inZoneDanger = !!(
       local?.alive &&
       local.pose !== 'aircraft' &&

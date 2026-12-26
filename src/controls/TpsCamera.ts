@@ -21,6 +21,10 @@ export function getRightVector(yaw: number): Vec3 {
   };
 }
 
+function expLerp(rate: number, dt: number): number {
+  return 1 - Math.exp(-rate * dt);
+}
+
 export class TpsCamera {
   private currentPos = new THREE.Vector3(0, 12, -10);
   private currentLook = new THREE.Vector3(0, 10, 0);
@@ -46,9 +50,10 @@ export class TpsCamera {
       target.z + Math.cos(angle) * dist
     );
     const lookAt = new THREE.Vector3(target.x, target.y + 1.02, target.z);
-    this.currentPos.lerp(desiredPos, Math.min(1, dt * 6));
-    this.currentLook.lerp(lookAt, Math.min(1, dt * 6));
-    this.currentFov = THREE.MathUtils.lerp(this.currentFov, 46, dt * 5);
+    const alpha = expLerp(6, dt);
+    this.currentPos.lerp(desiredPos, alpha);
+    this.currentLook.lerp(lookAt, alpha);
+    this.currentFov = THREE.MathUtils.lerp(this.currentFov, 46, expLerp(5, dt));
     this.camera.fov = this.currentFov;
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(this.currentPos);
@@ -67,9 +72,10 @@ export class TpsCamera {
       aircraftPos.y - 2,
       aircraftPos.z + f.z * 8
     );
-    this.currentPos.lerp(desired, Math.min(1, dt * 8));
-    this.currentLook.lerp(look, Math.min(1, dt * 8));
-    this.currentFov = THREE.MathUtils.lerp(this.currentFov, 64, dt * 4);
+    const alpha = expLerp(8, dt);
+    this.currentPos.lerp(desired, alpha);
+    this.currentLook.lerp(look, alpha);
+    this.currentFov = THREE.MathUtils.lerp(this.currentFov, 64, expLerp(4, dt));
     this.camera.fov = this.currentFov;
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(this.currentPos);
@@ -123,13 +129,17 @@ export class TpsCamera {
       pivot.z + fwd.z * lookDist
     );
 
-    const lerpRate = isScoped ? 28 : Math.min(1, dt * 18);
-    this.currentPos.lerp(desiredPos, lerpRate);
-    this.currentLook.lerp(desiredLook, lerpRate);
+    // Frame-rate independent exponential smoothing (silky at 30/60/90/120/144 Hz!)
+    const posAlpha = isScoped ? 1 : expLerp(24, dt);
+    const lookAlpha = isScoped ? 1 : expLerp(30, dt);
+    this.currentPos.lerp(desiredPos, posAlpha);
+    this.currentLook.lerp(desiredLook, lookAlpha);
 
-    this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, Math.min(1, dt * 14));
-    this.camera.fov = this.currentFov;
-    this.camera.updateProjectionMatrix();
+    this.currentFov = THREE.MathUtils.lerp(this.currentFov, targetFov, expLerp(15, dt));
+    if (Math.abs(this.camera.fov - this.currentFov) > 0.04) {
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     // Subtle camera shake
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 3.8);
