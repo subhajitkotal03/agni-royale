@@ -29,9 +29,11 @@ export interface LootVisual {
 
 export interface KavachVisual {
   group: THREE.Group;
-  shieldMat: THREE.MeshStandardMaterial;
-  frameMat: THREE.MeshStandardMaterial;
+  shieldMat: THREE.MeshLambertMaterial;
+  frameMat: THREE.MeshLambertMaterial;
 }
+
+const MAX_LOOT_INSTANCES = 260;
 
 export class WorldBuilder {
   public readonly root = new THREE.Group();
@@ -42,7 +44,10 @@ export class WorldBuilder {
   private zoneWallMat: THREE.MeshBasicMaterial | null = null;
   private aircraftGroup: THREE.Group | null = null;
   private propellers: THREE.Object3D[] = [];
-  private lootVisuals = new Map<string, LootVisual>();
+  private lootCrateInst: THREE.InstancedMesh | null = null;
+  private lootBeamInst: THREE.InstancedMesh | null = null;
+  private lootDummy = new THREE.Object3D();
+  private lootColor = new THREE.Color();
   private kavachVisuals = new Map<string, KavachVisual>();
   private kavachPreviewMesh: THREE.Group | null = null;
   private sunLight: THREE.DirectionalLight | null = null;
@@ -113,7 +118,33 @@ export class WorldBuilder {
 
     this.buildColliders(map.colliders);
     this.buildProps(map);
+    this.buildLootInstanced();
     this.buildKavachPreview();
+  }
+
+  private buildLootInstanced() {
+    // ALL 120+ loot items + rarity beams rendered in ONLY 2 draw calls total!
+    const crateGeo = new THREE.OctahedronGeometry(0.42, 0);
+    const crateMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    this.lootCrateInst = new THREE.InstancedMesh(crateGeo, crateMat, MAX_LOOT_INSTANCES);
+    this.lootCrateInst.count = 0;
+    this.lootCrateInst.frustumCulled = false;
+
+    const beamGeo = new THREE.CylinderGeometry(0.05, 0.34, 2.8, 6, 1, true);
+    beamGeo.translate(0, 1.4, 0);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.lootBeamInst = new THREE.InstancedMesh(beamGeo, beamMat, MAX_LOOT_INSTANCES);
+    this.lootBeamInst.count = 0;
+    this.lootBeamInst.frustumCulled = false;
+
+    this.dynamicRoot.add(this.lootCrateInst, this.lootBeamInst);
   }
 
   public clear() {
@@ -125,7 +156,8 @@ export class WorldBuilder {
       const child = this.dynamicRoot.children.pop()!;
       this.dynamicRoot.remove(child);
     }
-    this.lootVisuals.clear();
+    this.lootCrateInst = null;
+    this.lootBeamInst = null;
     this.kavachVisuals.clear();
     this.oceanMesh = null;
     this.zoneWallMesh = null;
@@ -449,25 +481,21 @@ export class WorldBuilder {
   private createKavachGeometryMesh(isPreview = false): KavachVisual {
     const group = new THREE.Group();
 
-    const shieldMat = new THREE.MeshStandardMaterial({
+    const shieldMat = new THREE.MeshLambertMaterial({
       color: isPreview ? '#4ef5ff' : '#26c9ff',
       map: getProceduralTexture('kavach'),
       emissive: isPreview ? '#00e1ff' : '#0c88b8',
       emissiveIntensity: isPreview ? 0.9 : 0.65,
       transparent: true,
       opacity: isPreview ? 0.42 : 0.86,
-      roughness: 0.18,
-      metalness: 0.35,
     });
 
-    const frameMat = new THREE.MeshStandardMaterial({
+    const frameMat = new THREE.MeshLambertMaterial({
       color: isPreview ? '#8ef9ff' : '#102536',
       emissive: isPreview ? '#28d4ff' : '#ff7b24',
       emissiveIntensity: isPreview ? 0.7 : 0.28,
       transparent: isPreview,
       opacity: isPreview ? 0.55 : 1,
-      roughness: 0.35,
-      metalness: 0.7,
     });
 
     // 3-panel gently curved energy barrier matching collision OBB width
@@ -502,114 +530,51 @@ export class WorldBuilder {
   }
 
   public syncLoot(items: LootItemState[], time: number, focusPos?: Vec3) {
-    const activeIds = new Set<string>();
-    const cullSq = 95 * 95;
-    for (let i = 0; i < items.length; i++) {
+    if (!this.lootCrateInst || !this.lootBeamInst) return;
+    let count = 0;
+    const cullSq = 120 * 120;
+    for (let i = 0; i < items.length && count < MAX_LOOT_INSTANCES; i++) {
       const item = items[i];
       if (item.picked) continue;
-      activeIds.add(item.id);
-
-      let vis = this.lootVisuals.get(item.id);
-      if (!vis) {
-        vis = this.createLootVisual(item);
-        this.lootVisuals.set(item.id, vis);
-        this.dynamicRoot.add(vis.group);
-      }
       if (focusPos) {
         const dx = item.pos.x - focusPos.x;
         const dz = item.pos.z - focusPos.z;
-        const show = dx * dx + dz * dz < cullSq;
-        vis.group.visible = show;
-        if (!show) continue;
-      } else {
-        vis.group.visible = true;
+        if (dx * dx + dz * dz > cullSq) continue;
       }
-      vis.group.position.set(item.pos.x, item.pos.y, item.pos.z);
-      vis.mesh.position.y = 0.42 + Math.sin(time * 2.8 + i) * 0.12;
-      vis.mesh.rotation.y = time * 1.45 + i;
+
+      const colorHex =
+        item.kind === 'medkit'
+          ? '#46e878'
+          : item.kind === 'kavach'
+          ? '#32dcff'
+          : RARITY_COLORS[item.rarity];
+      this.lootColor.set(colorHex);
+
+      this.lootDummy.position.set(item.pos.x, item.pos.y + 0.45 + Math.sin(time * 2.8 + i) * 0.12, item.pos.z);
+      this.lootDummy.rotation.set(0.35, time * 1.6 + i, 0.2);
+      const sx = item.kind === 'weapon' ? 1.35 : 0.95;
+      this.lootDummy.scale.set(sx, 0.78, 0.85);
+      this.lootDummy.updateMatrix();
+      this.lootCrateInst.setMatrixAt(count, this.lootDummy.matrix);
+      this.lootCrateInst.setColorAt(count, this.lootColor);
+
+      this.lootDummy.position.set(item.pos.x, item.pos.y, item.pos.z);
+      this.lootDummy.rotation.set(0, 0, 0);
+      this.lootDummy.scale.set(1, 1, 1);
+      this.lootDummy.updateMatrix();
+      this.lootBeamInst.setMatrixAt(count, this.lootDummy.matrix);
+      this.lootBeamInst.setColorAt(count, this.lootColor);
+      count++;
     }
 
-    for (const [id, vis] of this.lootVisuals) {
-      if (!activeIds.has(id)) {
-        this.dynamicRoot.remove(vis.group);
-        this.lootVisuals.delete(id);
-      }
+    this.lootCrateInst.count = count;
+    this.lootBeamInst.count = count;
+    if (count > 0) {
+      this.lootCrateInst.instanceMatrix.needsUpdate = true;
+      this.lootBeamInst.instanceMatrix.needsUpdate = true;
+      if (this.lootCrateInst.instanceColor) this.lootCrateInst.instanceColor.needsUpdate = true;
+      if (this.lootBeamInst.instanceColor) this.lootBeamInst.instanceColor.needsUpdate = true;
     }
-  }
-
-  private createLootVisual(item: LootItemState): LootVisual {
-    const group = new THREE.Group();
-    const color = RARITY_COLORS[item.rarity];
-
-    let mesh: THREE.Object3D;
-    if (item.kind === 'weapon' && item.weaponId) {
-      const w = WEAPONS[item.weaponId];
-      const wg = new THREE.Group();
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.22, 1.05),
-        new THREE.MeshStandardMaterial({ color: w.color, roughness: 0.4, metalness: 0.5 })
-      );
-      const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(0.2, 0.08, 0.45),
-        new THREE.MeshStandardMaterial({ color: w.accent, emissive: w.accent, emissiveIntensity: 0.35 })
-      );
-      stripe.position.y = 0.06;
-      wg.add(body, stripe);
-      mesh = wg;
-    } else if (item.kind === 'medkit') {
-      const mg = new THREE.Group();
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.55, 0.36, 0.48),
-        new THREE.MeshStandardMaterial({ color: '#f4f7fa', roughness: 0.4 })
-      );
-      const cross1 = new THREE.Mesh(
-        new THREE.BoxGeometry(0.3, 0.09, 0.5),
-        new THREE.MeshBasicMaterial({ color: '#ff3b30' })
-      );
-      const cross2 = new THREE.Mesh(
-        new THREE.BoxGeometry(0.09, 0.26, 0.5),
-        new THREE.MeshBasicMaterial({ color: '#ff3b30' })
-      );
-      mg.add(box, cross1, cross2);
-      mesh = mg;
-    } else if (item.kind === 'kavach') {
-      mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.26, 0.26, 0.42, 6),
-        new THREE.MeshStandardMaterial({
-          color: '#2dd8ff',
-          emissive: '#00a8e8',
-          emissiveIntensity: 0.75,
-          roughness: 0.2,
-        })
-      );
-    } else if (item.kind === 'armor' || item.kind === 'helmet') {
-      mesh = new THREE.Mesh(
-        item.kind === 'helmet'
-          ? new THREE.SphereGeometry(0.28, 10, 8)
-          : new THREE.BoxGeometry(0.52, 0.52, 0.28),
-        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25, roughness: 0.4 })
-      );
-    } else {
-      mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.28, 0.32),
-        new THREE.MeshStandardMaterial({ color: '#d8a645', roughness: 0.55 })
-      );
-    }
-
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.38, 2.8, 8, 1, true),
-      new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.22,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    );
-    beam.position.y = 1.4;
-    group.add(mesh, beam);
-    return { group, mesh, beam };
   }
 
   public syncKavachWalls(walls: KavachWallState[]) {

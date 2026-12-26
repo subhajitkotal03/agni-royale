@@ -257,6 +257,10 @@ export class CharacterRig {
   private vestMesh: THREE.Mesh;
   private helmetMesh: THREE.Mesh;
   private backpackMesh: THREE.Mesh;
+  private beltMesh: THREE.Mesh;
+  private accentMesh: THREE.Mesh;
+  private headsetMesh: THREE.Mesh;
+  private visorMesh: THREE.Mesh;
 
   private leftArmPivot = new THREE.Group();
   private leftElbowPivot = new THREE.Group();
@@ -320,7 +324,9 @@ export class CharacterRig {
     const torso = new THREE.Mesh(g.torsoPrimary, this.primaryMat);
     const pelvis = new THREE.Mesh(g.pelvisSecondary, this.secondaryMat);
     const belt = new THREE.Mesh(g.beltGear, gearDarkMatShared!);
+    this.beltMesh = belt;
     const accent = new THREE.Mesh(g.chestAccent, this.accentMat);
+    this.accentMesh = accent;
     this.vestMesh = new THREE.Mesh(g.vestMerged, gearDarkMatShared!);
     this.vestMesh.visible = false;
     this.backpackMesh = new THREE.Mesh(g.backpackMerged, this.secondaryMat);
@@ -330,7 +336,9 @@ export class CharacterRig {
     const hSkin = new THREE.Mesh(g.headSkin, this.skinMat);
     const hHair = new THREE.Mesh(g.hairMerged, this.hairMat);
     const hVisor = new THREE.Mesh(g.visorBand, this.visorMat);
+    this.visorMesh = hVisor;
     const hSet = new THREE.Mesh(g.headsetMerged, gearDarkMatShared!);
+    this.headsetMesh = hSet;
     this.helmetMesh = new THREE.Mesh(g.helmetMerged, gearDarkMatShared!);
     this.helmetMesh.visible = false;
     this.headGroup.add(hSkin, hHair, hVisor, hSet, this.helmetMesh);
@@ -429,7 +437,7 @@ export class CharacterRig {
     return this.muzzleNode.getWorldPosition(out);
   }
 
-  public updateFromState(state: CombatantState, dt: number, isAlly: boolean, isLocal: boolean) {
+  public updateFromState(state: CombatantState, dt: number, isAlly: boolean, isLocal: boolean, distToCamSq = 0) {
     this.setPreset(state.preset);
     const activeWeapon = state.slots[state.activeSlot]?.weaponId ?? 'talwar';
     this.setWeapon(activeWeapon);
@@ -439,11 +447,18 @@ export class CharacterRig {
     this.root.position.set(state.pos.x, state.pos.y, state.pos.z);
     this.root.rotation.y = state.yaw;
 
-    this.vestMesh.visible = state.armorLevel > 0 && state.armor > 0;
-    this.helmetMesh.visible = state.helmetLevel > 0 && state.helmet > 0;
+    // Simple distance LOD: beyond 36m hide tiny sub-pixel details (cuts BR bot draw calls dramatically!)
+    const showDetail = isLocal || distToCamSq < 36 * 36;
+    this.beltMesh.visible = showDetail;
+    this.accentMesh.visible = showDetail;
+    this.headsetMesh.visible = showDetail;
+    this.visorMesh.visible = showDetail;
+    this.backpackMesh.visible = isLocal || distToCamSq < 58 * 58;
+    this.vestMesh.visible = showDetail && state.armorLevel > 0 && state.armor > 0;
+    this.helmetMesh.visible = showDetail && state.helmetLevel > 0 && state.helmet > 0;
     this.allyMarker.visible = isAlly && !isLocal && state.alive;
     this.chuteGroup.visible = state.pose === 'parachute' && state.chuteOpen;
-    this.shadowMesh.visible = state.pose !== 'parachute' && state.alive;
+    this.shadowMesh.visible = state.pose !== 'parachute' && state.alive && (isLocal || distToCamSq < 48 * 48);
 
     const flashing = state.hitFlash > 0;
     if (flashing !== this.prevHitFlash) {

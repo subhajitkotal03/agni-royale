@@ -2059,11 +2059,15 @@ export class GameEngine {
     const local = this.getLocal();
     const localTeam = local?.team ?? 'solo';
 
+    const camPos = this.camera.position;
     for (const c of this.combatants) {
       const rig = this.rigs.get(c.id);
       if (!rig) continue;
       const isAlly = localTeam !== 'solo' && c.team === localTeam;
-      rig.updateFromState(c, dt, isAlly, !!c.isLocal);
+      const dx = c.pos.x - camPos.x;
+      const dz = c.pos.z - camPos.z;
+      const distSq = dx * dx + dz * dz;
+      rig.updateFromState(c, dt, isAlly, !!c.isLocal, distSq);
     }
 
     this.world.syncLoot(this.loot, this.elapsed, local?.pos);
