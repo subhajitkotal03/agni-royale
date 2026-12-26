@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BR_WATER_LEVEL,
   CLASH_HALF_SIZE,
@@ -45,7 +46,7 @@ export class WorldBuilder {
   private kavachVisuals = new Map<string, KavachVisual>();
   private kavachPreviewMesh: THREE.Group | null = null;
   private sunLight: THREE.DirectionalLight | null = null;
-  private matCache = new Map<string, THREE.MeshStandardMaterial>();
+  private matCache = new Map<string, THREE.MeshLambertMaterial>();
 
   constructor(private scene: THREE.Scene) {
     this.scene.add(this.root);
@@ -139,10 +140,9 @@ export class WorldBuilder {
       const size = CLASH_HALF_SIZE * 2 + 12;
       const geo = new THREE.PlaneGeometry(size, size, 1, 1);
       geo.rotateX(-Math.PI / 2);
-      const mat = new THREE.MeshStandardMaterial({
+      const mat = new THREE.MeshLambertMaterial({
         color: '#d9c29e',
         map: getProceduralTexture('sandstone'),
-        roughness: 0.92,
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.receiveShadow = true;
@@ -151,7 +151,7 @@ export class WorldBuilder {
       // Decorative courtyard tile border
       const outer = new THREE.Mesh(
         new THREE.PlaneGeometry(460, 460).rotateX(-Math.PI / 2),
-        new THREE.MeshStandardMaterial({ color: '#c9a675', roughness: 1 })
+        new THREE.MeshLambertMaterial({ color: '#c9a675' })
       );
       outer.position.y = -0.25;
       this.root.add(outer);
@@ -159,7 +159,7 @@ export class WorldBuilder {
     }
 
     const size = 500;
-    const segs = 76;
+    const segs = 56;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -194,11 +194,9 @@ export class WorldBuilder {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshLambertMaterial({
       vertexColors: true,
       map: getProceduralTexture('ground_detail'),
-      roughness: 0.94,
-      metalness: 0.02,
     });
     const terrain = new THREE.Mesh(geo, mat);
     terrain.receiveShadow = true;
@@ -206,18 +204,15 @@ export class WorldBuilder {
   }
 
   private buildOcean() {
-    const geo = new THREE.PlaneGeometry(1100, 1100, 16, 16);
+    const geo = new THREE.PlaneGeometry(1100, 1100, 1, 1);
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshLambertMaterial({
       color: '#199bb5',
-      roughness: 0.24,
-      metalness: 0.12,
       transparent: true,
       opacity: 0.88,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = BR_WATER_LEVEL + 0.08;
-    mesh.receiveShadow = true;
     this.root.add(mesh);
     this.oceanMesh = mesh;
   }
@@ -241,9 +236,9 @@ export class WorldBuilder {
 
   private buildAircraft() {
     const g = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: '#2b3545', roughness: 0.45, metalness: 0.45 });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: '#ff6b1a', roughness: 0.4 });
-    const wingMat = new THREE.MeshStandardMaterial({ color: '#d4dce3', roughness: 0.5, metalness: 0.25 });
+    const hullMat = new THREE.MeshLambertMaterial({ color: '#2b3545' });
+    const stripeMat = new THREE.MeshLambertMaterial({ color: '#ff6b1a' });
+    const wingMat = new THREE.MeshLambertMaterial({ color: '#d4dce3' });
 
     // Fuselage
     const body = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 16), hullMat);
@@ -286,16 +281,13 @@ export class WorldBuilder {
     this.aircraftGroup = g;
   }
 
-  private getBoxMaterial(c: BoxCollider): THREE.MeshStandardMaterial {
-    const texKey = c.texture ?? 'concrete';
-    const key = `${texKey}|${c.color}|${c.kind}`;
+  private getBoxMaterial(texKey: string, color: string): THREE.MeshLambertMaterial {
+    const key = `${texKey}|${color}`;
     let mat = this.matCache.get(key);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({
-        color: c.color,
-        map: getProceduralTexture(texKey),
-        roughness: c.kind === 'container' ? 0.52 : texKey === 'metal' ? 0.4 : 0.86,
-        metalness: texKey === 'metal' ? 0.55 : c.kind === 'container' ? 0.25 : 0.04,
+      mat = new THREE.MeshLambertMaterial({
+        color,
+        map: getProceduralTexture(texKey as Parameters<typeof getProceduralTexture>[0]),
       });
       this.matCache.set(key, mat);
     }
@@ -303,6 +295,18 @@ export class WorldBuilder {
   }
 
   private buildColliders(colliders: BoxCollider[]) {
+    // Batch ALL static boxes sharing (texKey, color) into single merged meshes (10x fewer draw calls!)
+    const buckets = new Map<string, { texKey: string; color: string; geos: THREE.BufferGeometry[] }>();
+    const pushBucket = (texKey: string, color: string, geo: THREE.BufferGeometry) => {
+      const k = `${texKey}|${color}`;
+      let b = buckets.get(k);
+      if (!b) {
+        b = { texKey, color, geos: [] };
+        buckets.set(k, b);
+      }
+      b.geos.push(geo);
+    };
+
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
       const sx = c.maxX - c.minX;
@@ -311,15 +315,13 @@ export class WorldBuilder {
       const cx = (c.minX + c.maxX) * 0.5;
       const cy = (c.minY + c.maxY) * 0.5;
       const cz = (c.minZ + c.maxZ) * 0.5;
-      const mat = this.getBoxMaterial(c);
+      const texKey = c.texture ?? 'concrete';
 
+      const geo = new THREE.BoxGeometry(sx, sy, sz);
       if (c.rampAxis && c.rampLowY !== undefined && c.rampHighY !== undefined) {
-        // Build clean sloped wedge matching physics ramp exactly
-        const geo = new THREE.BoxGeometry(sx, sy, sz);
         const pos = geo.attributes.position;
         for (let v = 0; v < pos.count; v++) {
-          const vy = pos.getY(v);
-          if (vy > 0) {
+          if (pos.getY(v) > 0) {
             const vx = pos.getX(v);
             const vz = pos.getZ(v);
             let t = 0;
@@ -331,30 +333,25 @@ export class WorldBuilder {
           }
         }
         geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set(cx, cy, cz);
-        mesh.receiveShadow = true;
-        mesh.castShadow = true;
-        this.root.add(mesh);
-        continue;
       }
+      geo.translate(cx, cy, cz);
+      pushBucket(texKey, c.color, geo);
 
-      const geo = new THREE.BoxGeometry(sx, sy, sz);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(cx, cy, cz);
-      mesh.castShadow = c.kind === 'building' || c.kind === 'fort' || c.kind === 'container' || c.kind === 'roof';
-      mesh.receiveShadow = true;
-      this.root.add(mesh);
-
-      // Decorative trim strip for roofs/forts
       if (c.accent && (c.kind === 'roof' || c.kind === 'fort')) {
-        const trim = new THREE.Mesh(
-          new THREE.BoxGeometry(sx + 0.16, 0.22, sz + 0.16),
-          new THREE.MeshStandardMaterial({ color: c.accent, roughness: 0.6 })
-        );
-        trim.position.set(cx, c.maxY - 0.12, cz);
-        this.root.add(trim);
+        const trim = new THREE.BoxGeometry(sx + 0.16, 0.22, sz + 0.16);
+        trim.translate(cx, c.maxY - 0.12, cz);
+        pushBucket('concrete', c.accent, trim);
       }
+    }
+
+    for (const b of buckets.values()) {
+      const merged = mergeGeometries(b.geos, false);
+      b.geos.forEach((g) => g.dispose());
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, this.getBoxMaterial(b.texKey, b.color));
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      this.root.add(mesh);
     }
   }
 
@@ -369,15 +366,12 @@ export class WorldBuilder {
     if (palms.length > 0) {
       const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 6.2, 6);
       trunkGeo.translate(0, 3.1, 0);
-      const trunkMat = new THREE.MeshStandardMaterial({ color: '#7a5738', roughness: 0.95 });
+      const trunkMat = new THREE.MeshLambertMaterial({ color: '#7a5738' });
       const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, palms.length);
-      trunkInst.castShadow = true;
-
       const crownGeo = new THREE.ConeGeometry(2.6, 1.5, 6);
       crownGeo.translate(0, 6.3, 0);
-      const crownMat = new THREE.MeshStandardMaterial({ color: '#2f8a3e', roughness: 0.85 });
+      const crownMat = new THREE.MeshLambertMaterial({ color: '#2f8a3e' });
       const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, palms.length);
-      crownInst.castShadow = true;
 
       palms.forEach((p, i) => {
         dummy.position.set(p.x, p.y, p.z);
@@ -393,16 +387,13 @@ export class WorldBuilder {
     if (banyans.length > 0) {
       const trunkGeo = new THREE.CylinderGeometry(0.42, 0.72, 4.2, 7);
       trunkGeo.translate(0, 2.1, 0);
-      const trunkMat = new THREE.MeshStandardMaterial({ color: '#614631', roughness: 0.96 });
+      const trunkMat = new THREE.MeshLambertMaterial({ color: '#614631' });
       const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, banyans.length);
-      trunkInst.castShadow = true;
-
       const canopyGeo = new THREE.DodecahedronGeometry(3.1, 0);
       canopyGeo.scale(1.25, 0.78, 1.25);
       canopyGeo.translate(0, 5.1, 0);
-      const canopyMat = new THREE.MeshStandardMaterial({ color: '#397a33', roughness: 0.9 });
+      const canopyMat = new THREE.MeshLambertMaterial({ color: '#397a33' });
       const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyMat, banyans.length);
-      canopyInst.castShadow = true;
 
       banyans.forEach((p, i) => {
         dummy.position.set(p.x, p.y, p.z);
@@ -419,7 +410,7 @@ export class WorldBuilder {
       const geo = new THREE.DodecahedronGeometry(0.95, 0);
       geo.scale(1.3, 0.75, 1.2);
       geo.translate(0, 0.55, 0);
-      const mat = new THREE.MeshStandardMaterial({ color: '#458f3b', roughness: 0.95 });
+      const mat = new THREE.MeshLambertMaterial({ color: '#458f3b' });
       const inst = new THREE.InstancedMesh(geo, mat, bushes.length);
       bushes.forEach((p, i) => {
         dummy.position.set(p.x, p.y, p.z);
@@ -435,10 +426,8 @@ export class WorldBuilder {
       const geo = new THREE.DodecahedronGeometry(1.1, 0);
       geo.scale(1.15, 0.82, 1.0);
       geo.translate(0, 0.65, 0);
-      const mat = new THREE.MeshStandardMaterial({ color: '#7f8387', roughness: 0.95 });
+      const mat = new THREE.MeshLambertMaterial({ color: '#7f8387' });
       const inst = new THREE.InstancedMesh(geo, mat, rocks.length);
-      inst.castShadow = true;
-      inst.receiveShadow = true;
       rocks.forEach((p, i) => {
         dummy.position.set(p.x, p.y, p.z);
         dummy.rotation.set(0.2, p.rotY, 0.1);
@@ -512,8 +501,9 @@ export class WorldBuilder {
     return { group, shieldMat, frameMat };
   }
 
-  public syncLoot(items: LootItemState[], time: number) {
+  public syncLoot(items: LootItemState[], time: number, focusPos?: Vec3) {
     const activeIds = new Set<string>();
+    const cullSq = 95 * 95;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (item.picked) continue;
@@ -524,6 +514,15 @@ export class WorldBuilder {
         vis = this.createLootVisual(item);
         this.lootVisuals.set(item.id, vis);
         this.dynamicRoot.add(vis.group);
+      }
+      if (focusPos) {
+        const dx = item.pos.x - focusPos.x;
+        const dz = item.pos.z - focusPos.z;
+        const show = dx * dx + dz * dz < cullSq;
+        vis.group.visible = show;
+        if (!show) continue;
+      } else {
+        vis.group.visible = true;
       }
       vis.group.position.set(item.pos.x, item.pos.y, item.pos.z);
       vis.mesh.position.y = 0.42 + Math.sin(time * 2.8 + i) * 0.12;

@@ -26,7 +26,7 @@ export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
 
 export type CharacterPresetId = 'vikram' | 'meera' | 'arjun' | 'diya';
 
-export type QualityPreset = 'auto' | 'low' | 'medium' | 'high';
+export type QualityPreset = 'auto' | 'turbo' | 'low' | 'medium' | 'high';
 
 export type ControlMode = 'auto' | 'pc' | 'mobile';
 

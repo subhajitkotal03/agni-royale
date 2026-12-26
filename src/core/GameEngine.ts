@@ -214,7 +214,7 @@ export class GameEngine {
   private fps = 60;
   private fpsAccum = 0;
   private fpsFrames = 0;
-  private autoQualityLevel: 'low' | 'medium' | 'high' = 'medium';
+  private autoQualityLevel: 'turbo' | 'low' | 'medium' | 'high' = 'turbo';
 
   private isOnlineMatch = false;
   private roomState: RoomUiState = {
@@ -242,8 +242,9 @@ export class GameEngine {
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: window.innerWidth > 900,
+      antialias: false,
       powerPreference: 'high-performance',
+      stencil: false,
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -313,7 +314,7 @@ export class GameEngine {
     const resolved =
       preset === 'auto'
         ? this.input.isMobileUiActive
-          ? 'low'
+          ? 'turbo'
           : this.autoQualityLevel
         : preset;
 
@@ -326,6 +327,7 @@ export class GameEngine {
       this.world.setShadowsEnabled(true, 512);
       this.renderer.shadowMap.needsUpdate = true;
     } else {
+      // 'turbo' & 'low' disable shadow map pass for maximum 120 FPS headroom (blob shadows stay crisp!)
       this.world.setShadowsEnabled(false, 512);
     }
   }
@@ -1044,22 +1046,13 @@ export class GameEngine {
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.elapsed += dt;
 
-    // FPS tracking & auto quality adaptation
+    // FPS tracking (snappy 0.55s window for accurate 60/90/120 Hz readout)
     this.fpsAccum += rawDt;
     this.fpsFrames += 1;
-    if (this.fpsAccum >= 1.2) {
+    if (this.fpsAccum >= 0.55) {
       this.fps = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsFrames = 0;
       this.fpsAccum = 0;
-      if (this.profile.settings.quality === 'auto' && !this.input.isMobileUiActive) {
-        if (this.fps < 36 && this.autoQualityLevel !== 'low') {
-          this.autoQualityLevel = 'low';
-          this.applyQualityPreset('auto');
-        } else if (this.fps > 54 && this.autoQualityLevel === 'low') {
-          this.autoQualityLevel = 'medium';
-          this.applyQualityPreset('auto');
-        }
-      }
     }
 
     if (this.phase === 'lobby') {
@@ -2073,7 +2066,7 @@ export class GameEngine {
       rig.updateFromState(c, dt, isAlly, !!c.isLocal);
     }
 
-    this.world.syncLoot(this.loot, this.elapsed);
+    this.world.syncLoot(this.loot, this.elapsed, local?.pos);
     this.world.syncKavachWalls(this.walls);
     this.world.updateZoneAndEnv(this.zone, this.aircraftPos, this.aircraftYaw, this.elapsed);
 

@@ -251,6 +251,7 @@ export class HudController {
 
       <div class="hud-top-right">
         <div class="hud-chips">
+          <div class="hud-chip" id="chip-fps" style="color:#6df28d">60 FPS</div>
           <div class="hud-chip" id="chip-alive">ALIVE 24</div>
           <div class="hud-chip" id="chip-kills">K 0</div>
           <div class="hud-chip" id="chip-zone">22s</div>
@@ -440,6 +441,8 @@ export class HudController {
     if (snap.bannerText) b.textContent = snap.bannerText;
 
     // Top right chips
+    const fpsChip = this.matchEl.querySelector('#chip-fps');
+    if (fpsChip) fpsChip.textContent = `${snap.fps} FPS`;
     this.matchEl.querySelector('#chip-alive')!.textContent = `ALIVE ${snap.aliveCount}`;
     this.matchEl.querySelector('#chip-kills')!.textContent = `K ${local?.kills ?? 0}`;
     const zChip = this.matchEl.querySelector('#chip-zone')!;
@@ -676,10 +679,11 @@ export class HudController {
               <div class="setting-row">
                 <span>Graphics Quality</span>
                 <select id="set-qual">
-                  <option value="auto" ${s.quality === 'auto' ? 'selected' : ''}>Auto Adaptive</option>
-                  <option value="low" ${s.quality === 'low' ? 'selected' : ''}>Low (Max FPS)</option>
-                  <option value="medium" ${s.quality === 'medium' ? 'selected' : ''}>Medium</option>
-                  <option value="high" ${s.quality === 'high' ? 'selected' : ''}>High</option>
+                  <option value="auto" ${s.quality === 'auto' ? 'selected' : ''}>Auto (120 FPS Turbo)</option>
+                  <option value="turbo" ${s.quality === 'turbo' ? 'selected' : ''}>120 FPS Turbo (Max FPS)</option>
+                  <option value="low" ${s.quality === 'low' ? 'selected' : ''}>Low (Battery Saver)</option>
+                  <option value="medium" ${s.quality === 'medium' ? 'selected' : ''}>Medium (Shadows)</option>
+                  <option value="high" ${s.quality === 'high' ? 'selected' : ''}>High (Ultra HD)</option>
                 </select>
               </div>
               <div class="setting-row">
