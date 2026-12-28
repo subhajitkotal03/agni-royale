@@ -124,10 +124,10 @@ function ensureSharedAssets() {
   // Tapered athletic neck
   const neckSculpted = moved(new THREE.CylinderGeometry(0.056, 0.068, 0.12, 9), 0, -0.055, 0);
 
-  // Rounded human head sphere with u=0.5 rotated cleanly to +Z (painted eyes/nose/mouth!)
+  // Rounded human head sphere with u=0.5 (+X) rotated -90° around Y cleanly to +Z (front face!)
   const headSphere = new THREE.SphereGeometry(0.132, 16, 14);
   headSphere.scale(0.92, 1.07, 0.98);
-  headSphere.rotateY(Math.PI / 2);
+  headSphere.rotateY(-Math.PI / 2);
   headSphere.translate(0, 0.105, 0);
 
   // Hair cap with volume & front quiff (UV preserved for strand texture)
